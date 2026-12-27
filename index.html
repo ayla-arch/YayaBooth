@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Spark Booth — Online Photobooth</title>
+<style>
+  :root {
+    --bg: #12121a;
+    --panel: #1c1c28;
+    --accent: #ff5c8a;
+    --accent2: #ffd166;
+    --text: #f4f4f8;
+    --muted: #9a9ab0;
+    --radius: 16px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    background: radial-gradient(1200px 600px at 50% -10%, #2a1a3a 0%, var(--bg) 60%);
+    color: var(--text);
+    min-height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 24px 16px 48px;
+  }
+
+  header { text-align: center; margin-bottom: 24px; }
+  header h1 {
+    font-size: 2.4rem;
+    letter-spacing: 2px;
+    background: linear-gradient(90deg, var(--accent), var(--accent2));
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+  }
+  header p { color: var(--muted); margin-top: 6px; }
+
+  /* ---------- Layout ---------- */
+  .booth {
+    display: flex;
+    gap: 24px;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: flex-start;
+    width: 100%;
+    max-width: 980px;
+  }
+
+  /* ---------- Camera ---------- */
+  .camera-side { flex: 1 1 420px; min-width: 320px; }
+
+  .stage {
+    position: relative;
+    background: var(--panel);
+    border-radius: var(--radius);
+    overflow: hidden;
+    aspect-ratio: 4 / 3;
+    box-shadow: 0 20px 60px rgba(0,0,0,.5);
+    border: 2px solid #2c2c40;
+  }
+  .stage video {
+    width: 100%; height: 100%;
+    object-fit: cover;
+    transform: scaleX(-1); /* mirror, like a real booth */
+    display: block;
+  }
+  .stage.mirrored-off video { transform: none; }
+
+  .overlay {
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    pointer-events: none;
+  }
+  .countdown {
+    font-size: 7rem;
+    font-weight: 800;
+    color: #fff;
+    text-shadow: 0 0 30px var(--accent), 0 4px 12px rgba(0,0,0,.6);
+    opacity: 0;
+    transition: opacity .15s;
+  }
+  .countdown.show { opacity: 1; }
+
+  .flash {
+    position: absolute; inset: 0;
+    background: #fff;
+    opacity: 0;
+    pointer-events: none;
+  }
+  .flash.go { animation: flashAnim .45s ease-out; }
+  @keyframes flashAnim {
+    0%   { opacity: .95; }
+    100% { opacity: 0; }
+  }
+
+  .camera-off-msg {
+    position: absolute; inset: 0;
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 16px;
+    color: var(--muted); text-align: center; padding: 20px;
+  }
+  .camera-off-msg.hidden { display: none; }
+
+  /* ---------- Controls ---------- */
+  .controls {
+    margin-top: 16px;
+    background: var(--panel);
+    border-radius: var(--radius);
+    padding: 16px;
+    border: 2px solid #2c2c40;
+  }
+  .controls h2 {
+    font-size: .8rem; text-transform: uppercase;
+    letter-spacing: 1.5px; color: var(--muted); margin-bottom: 10px;
+  }
+
+  .filter-row { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; }
+  .filter-btn {
+    padding: 8px 14px;
+    border-radius: 999px;
+    border: 2px solid #34344c;
+    background: transparent;
+    color: var(--text);
+    cursor: pointer;
+    font-size: .85rem;
+    transition: .15s;
+  }
+  .filter-btn:hover { border-color: var(--accent); }
+  .filter-btn.active {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+    font-weight: 600;
+  }
+
+  .btn-row { display: flex; gap: 10px; flex-wrap: wrap; }
+
+  .btn {
+    padding: 12px 20px;
+    border: none;
+    border-radius: 12px;
+    font-size: 1rem;
+    font-weight: 600;
+    cursor: pointer;
+    transition: transform .1s, filter .15s;
+  }
+  .btn:hover { filter: brightness(1.1); }
+  .btn:active { transform: scale(.97); }
+  .btn:disabled { opacity: .4; cursor: not-allowed; }
+
+  .btn.primary {
+    background: linear-gradient(90deg, var(--accent), #ff7ba3);
+    color: #fff;
+    flex: 1;
+    font-size: 1.1rem;
+    padding: 14px 20px;
+  }
+  .btn.ghost {
+    background: transparent;
+    border: 2px solid #34344c;
+    color: var(--text);
+  }
+
+  .hint { color: var(--muted); font-size: .8rem; margin-top: 10px; }
+
+  .shot-indicator { display: flex; gap: 6px; margin-top: 12px; }
+  .dot {
+    width: 12px; height: 12px; border-radius: 50%;
+    background: #34344c; transition: .2s;
+  }
+  .dot.done { background: var(--accent2); }
+  .dot.current { background: var(--accent); box-shadow: 0 0 8px var(--accent); }
+
+  /* ---------- Strip preview ---------- */
+  .strip-side {
+    flex: 0 1 300px;
+    background: var(--panel);
+    border-radius: var(--radius);
+    padding: 16px;
+    border: 2px solid #2c2c40;
+    text-align: center;
+  }
+  .strip-side h2 {
+    font-size: .8rem; text-transform: uppercase;
+    letter-spacing: 1.5px; color: var(--muted); margin-bottom: 12px;
+  }
+  #stripCanvas {
+    width: 100%;
+    height: auto;
+    border-radius: 10px;
+    box-shadow: 0 10px 30px rgba(0,0,0,.45);
+    background: #fff;
+  }
+  .strip-actions { display: flex; gap: 10px; margin-top: 14px; }
+  .strip-actions .btn { flex: 1; font-size: .9rem; padding: 10px 12px; }
+  .btn.download { background: var(--accent2); color: #3a2a00; }
+
+  footer { margin-top: 32px; color: var(--muted); font-size: .75rem; }
+
+  @media (max-width: 720px) {
+    .booth { flex-direction: column; align-items: stretch; }
+    .strip-side { flex: 1; }
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <h1>SPARK BOOTH</h1>
+  <p>Strike a pose — pick a filter, hit capture, get your strip.</p>
+</header>
+
+<div class="booth">
+  <!-- Camera side -->
+  <div class="camera-side">
+    <div class="stage" id="stage">
+      <video id="video" autoplay playsinline muted></video>
+      <div class="overlay"><div class="countdown" id="countdown"></div></div>
+      <div class="flash" id="flash"></div>
+      <div class="camera-off-msg" id="cameraMsg">
+        <span style="font-size:2.5rem">📷</span>
+        <p>Camera is off.<br>Click <b>Start Camera</b> and allow access.</p>
+      </div>
+    </div>
+
+    <div class="controls">
+      <h2>Filter</h2>
+      <div class="filter-row" id="filterRow"></div>
+
+      <h2>Shots</h2>
+      <div class="filter-row" id="shotRow">
+        <button class="filter-btn" data-shots="1">Single (1)</button>
+        <button class="filter-btn active" data-shots="3">Classic (3)</button>
+        <button class="filter-btn" data-shots="4">Strip (4)</button>
+      </div>
+
+      <div class="btn-row">
+        <button class="btn ghost" id="startBtn">Start Camera</button>
+        <button class="btn primary" id="captureBtn" disabled>Capture</button>
+        <button class="btn ghost" id="mirrorBtn" title="Toggle mirror">🪞 Mirror</button>
+      </div>
+
+      <div class="shot-indicator" id="shotDots"></div>
+      <p class="hint">Tip: works best in Chrome/Edge over HTTPS or localhost. Photos never leave your device.</p>
+    </div>
+  </div>
+
+  <!-- Strip side -->
+  <div class="strip-side">
+    <h2>Your Photo Strip</h2>
+    <canvas id="stripCanvas" width="600" height="1500"></canvas>
+    <div class="strip-actions">
+      <button class="btn download" id="downloadBtn">⬇ Download</button>
+      <button class="btn ghost" id="retakeBtn">Retake</button>
+    </div>
+  </div>
+</div>
+
+<footer>Everything runs locally in your browser — no uploads, no servers.</footer>
+
+<script>
+(function () {
+  "use strict";
+
+  // ---------- Elements ----------
+  const video      = document.getElementById("video");
+  const stage      = document.getElementById("stage");
+  const countdownEl = document.getElementById("countdown");
+  const flashEl    = document.getElementById("flash");
+  const cameraMsg  = document.getElementById("cameraMsg");
+  const startBtn   = document.getElementById("startBtn");
+  const captureBtn = document.getElementById("captureBtn");
+  const mirrorBtn  = document.getElementById("mirrorBtn");
+  const filterRow  = document.getElementById("filterRow");
+  const shotRow    = document.getElementById("shotRow");
+  const shotDots   = document.getElementById("shotDots");
+  const stripCanvas = document.getElementById("stripCanvas");
+  const downloadBtn = document.getElementById("downloadBtn");
+  const retakeBtn  = document.getElementById("retakeBtn");
+  const stripCtx   = stripCanvas.getContext("2d");
+
+  // ---------- State ----------
+  const FILTERS = [
+    { name: "Normal",  css: "none" },
+    { name: "Noir",    css: "grayscale(1) contrast(1.25) brightness(1.05)" },
+    { name: "Sepia",   css: "sepia(.85) contrast(1.05)" },
+    { name: "Vintage", css: "sepia(.4) saturate(1.4) contrast(.95) brightness(1.05)" },
+    { name: "Cool",    css: "hue-rotate(180deg) saturate(1.2)" },
+    { name: "Dreamy",  css: "blur(.6px) saturate(1.6) brightness(1.1)" }
+  ];
+  let currentFilter = FILTERS[0];
+  let shotCount = 3;
+  let mirrored = true;
+  let busy = false;
+  let photos = []; // dataURLs of captured shots
+
+  // ---------- Filter buttons ----------
+  FILTERS.forEach((f, i) => {
+    const b = document.createElement("button");
+    b.className = "filter-btn" + (i === 0 ? " active" : "");
+    b.textContent = f.name;
+    b.onclick = () => {
+      currentFilter = f;
+      filterRow.querySelectorAll(".filter-btn").forEach(x => x.classList.remove("active"));
+      b.classList.add("active");
+      video.style.filter = f.css;
+    };
+    filterRow.appendChild(b);
+  });
+
+  // ---------- Shot count buttons + dots ----------
+  shotRow.querySelectorAll(".filter-btn").forEach(b => {
+    b.onclick = () => {
+      shotCount = +b.dataset.shots;
+      shotRow.querySelectorAll(".filter-btn").forEach(x => x.classList.remove("active"));
+      b.classList.add("active");
+      renderDots();
+    };
+  });
+
+  function renderDots() {
+    shotDots.innerHTML = "";
+    for (let i = 0; i < shotCount; i++) {
+      const d = document.createElement("div");
+      d.className = "dot" + (i < photos.length ? " done" : "");
+      shotDots.appendChild(d);
+    }
+  }
+
+  // ---------- Camera ----------
+  startBtn.onclick = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({
+        video: { width: { ideal: 1280 }, height: { ideal: 960 } },
+        audio: false
+      });
+      video.srcObject = stream;
+      cameraMsg.classList.add("hidden");
+      startBtn.disabled = true;
+      startBtn.textContent = "● Camera Live";
+      captureBtn.disabled = false;
+    } catch (err) {
+      cameraMsg.innerHTML =
+        '<span style="font-size:2.5rem">🚫</span>' +
+        "<p>Could not access the camera.<br><small>(" + err.name + ")</small></p>" +
+        "<p>Make sure the page is served via <b>https</b> or <b>localhost</b>.</p>";
+    }
+  };
+
+  mirrorBtn.onclick = () => {
+    mirrored = !mirrored;
+    stage.classList.toggle("mirrored-off", !mirrored);
+    mirrorBtn.style.opacity = mirrored ? 1 : .5;
+  };
+
+  // ---------- Capture flow ----------
+  captureBtn.onclick = async () => {
+    if (busy) return;
+    busy = true;
+    captureBtn.disabled = true;
+    photos = [];
+    renderDots();
+
+    for (let i = 0; i < shotCount; i++) {
+      // mark current dot
+      shotDots.children[i]?.classList.add("current");
+      await countdown(3);
+      flashEl.classList.remove("go");
+      void flashEl.offsetWidth; // restart animation
+      flashEl.classList.add("go");
+      photos.push(grabFrame());
+      shotDots.children[i]?.classList.replace("current", "done");
+      if (i < shotCount - 1) await sleep(900); // gap between shots
+    }
+
+    drawStrip();
+    busy = false;
+    captureBtn.disabled = false;
+  };
+
+  function countdown(seconds) {
+    return new Promise(resolve => {
+      let n = seconds;
+      const tick = () => {
+        if (n <= 0) {
+          countdownEl.classList.remove("show");
+          resolve();
+          return;
+        }
+        countdownEl.textContent = n;
+        countdownEl.classList.add("show");
+        beep();
+        n--;
+        setTimeout(tick, 1000);
+      };
+      tick();
+    });
+  }
+
+  function grabFrame() {
+    const w = 600, h = 450; // 4:3 output frame
+    const c = document.createElement("canvas");
+    c.width = w; c.height = h;
+    const ctx = c.getContext("2d");
+
+    // cover-fit the video into the frame
+    const vw = video.videoWidth, vh = video.videoHeight;
+    const scale = Math.max(w / vw, h / vh);
+    const dw = vw * scale, dh = vh * scale;
+    const dx = (w - dw) / 2, dy = (h - dh) / 2;
+
+    ctx.save();
+    if (mirrored) { ctx.translate(w, 0); ctx.scale(-1, 1); }
+    ctx.filter = currentFilter.css === "none" ? "none" : currentFilter.css;
+    ctx.drawImage(video, dx, dy, dw, dh);
+    ctx.restore();
+    return c;
+  }
+
+  // ---------- Strip assembly ----------
+  function drawStrip() {
+    const PAD = 24;
+    const FRAME_W = 600, FRAME_H = 450;
+    const HEADER = 90, FOOTER = 110;
+    const GAP = 18;
+
+    stripCanvas.width = FRAME_W + PAD * 2;
+    stripCanvas.height = HEADER + photos.length * FRAME_H +
+                          (photos.length - 1) * GAP + FOOTER + PAD * 2;
+
+    // background — classic booth white with subtle border
+    stripCtx.fillStyle = "#ffffff";
+    stripCtx.fillRect(0, 0, stripCanvas.width, stripCanvas.height);
+    stripCtx.strokeStyle = "#e8a0bd";
+    stripCtx.lineWidth = 6;
+    stripCtx.strokeRect(10, 10, stripCanvas.width - 20, stripCanvas.height - 20);
+
+    // header
+    stripCtx.fillStyle = "#ff5c8a";
+    stripCtx.font = "bold 44px 'Segoe UI', sans-serif";
+    stripCtx.textAlign = "center";
+    stripCtx.fillText("SPARK BOOTH", stripCanvas.width / 2, PAD + 52);
+
+    // photos
+    let y = PAD + HEADER;
+    photos.forEach(c => {
+      stripCtx.drawImage(c, PAD, y, FRAME_W, FRAME_H);
+      y += FRAME_H + GAP;
+    });
+
+    // footer: date + tiny hearts
+    const now = new Date();
+    const dateStr = now.toLocaleDateString(undefined, {
+      year: "numeric", month: "short", day: "numeric"
+    });
+    const timeStr = now.toLocaleTimeString(undefined, {
+      hour: "2-digit", minute: "2-digit"
+    });
+    stripCtx.fillStyle = "#333";
+    stripCtx.font = "26px 'Segoe UI', sans-serif";
+    stripCtx.fillText("❤ ❤ ❤", stripCanvas.width / 2, y + 34);
+    stripCtx.fillStyle = "#888";
+    stripCtx.font = "22px 'Segoe UI', sans-serif";
+    stripCtx.fillText(dateStr + "  •  " + timeStr, stripCanvas.width / 2, y + 68);
+  }
+
+  // ---------- Download / retake ----------
+  downloadBtn.onclick = () => {
+    if (!photos.length) return;
+    const a = document.createElement("a");
+    a.download = "spark-booth-" + Date.now() + ".png";
+    a.href = stripCanvas.toDataURL("image/png");
+    a.click();
+  };
+
+  retakeBtn.onclick = () => {
+    if (busy) return;
+    photos = [];
+    renderDots();
+    // reset strip canvas to blank white
+    stripCtx.fillStyle = "#fff";
+    stripCtx.fillRect(0, 0, stripCanvas.width, stripCanvas.height);
+  };
+
+  // ---------- helpers ----------
+  function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+  function beep() {
+    try {
+      const ac = beep.ctx || (beep.ctx = new (window.AudioContext || window.webkitAudioContext)());
+      const osc = ac.createOscillator();
+      const gain = ac.createGain();
+      osc.type = "sine";
+      osc.frequency.value = 880;
+      gain.gain.setValueAtTime(.15, ac.currentTime);
+      gain.gain.exponentialRampToValueAtTime(.001, ac.currentTime + .25);
+      osc.connect(gain).connect(ac.destination);
+      osc.start();
+      osc.stop(ac.currentTime + .25);
+    } catch (_) { /* audio is optional */ }
+  }
+
+  renderDots();
+})();
+</script>
+</body>
+</html>
